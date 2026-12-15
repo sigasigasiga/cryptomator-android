@@ -386,6 +386,12 @@ class CryptomatorDocumentsProvider : DocumentsProvider() {
 		}
 		try {
 			if (!writing) {
+				if (pinnedFile == null) {
+					val reader = whileUnlocked(path.vault, ::authenticationRequired) { appComponent.videoStreams().open(path, signal) }
+					if (reader != null) {
+						VideoFileDescriptor(reader, ::vaultsUsed).open(requireNotNull(context))?.let { return it }
+					}
+				}
 				val localFile = pinnedFile ?: whileUnlocked(path.vault, ::authenticationRequired) { contentCache.file(path, signal) }
 				try {
 					// kept in use until the reader closes the file, so that a writer gets a copy of its own meanwhile, see
