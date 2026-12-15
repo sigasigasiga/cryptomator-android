@@ -8,10 +8,12 @@ import android.os.Build
 import android.os.StrictMode
 import android.provider.DocumentsContract
 import android.widget.Toast
+import org.cryptomator.domain.CachedVaultFile
 import org.cryptomator.domain.Cloud
 import org.cryptomator.domain.CloudFile
 import org.cryptomator.domain.CloudFolder
 import org.cryptomator.domain.CloudNode
+import org.cryptomator.domain.CloudType
 import org.cryptomator.domain.Vault
 import org.cryptomator.domain.VaultPath
 import org.cryptomator.domain.di.PerView
@@ -1014,6 +1016,21 @@ class BrowseFilesPresenter @Inject constructor( //
 	}
 
 	fun onFileClicked(cloudFile: CloudFileModel) {
+		val file = cloudFile.toCloudNode() as? CachedVaultFile
+		val id = file?.documentId
+		val mime = mimeTypes.fromFilename(cloudFile.name)
+		if (id != null && mime?.mediatype == "video" && cloudFile.parent?.vault()?.toVault()?.cloudType == CloudType.LOCAL) {
+			// Playback needs neither a prepared copy nor an external editor's pinned base.
+			val intent = Intent(Intent.ACTION_VIEW)
+				.setDataAndType(documentUri(id), mime.toString())
+				.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+			try {
+				startIntent(intent)
+			} catch (e: ActivityNotFoundException) {
+				view?.showFileTypeNotSupportedDialog(cloudFile)
+			}
+			return
+		}
 		readFilesWithProgress(listOf(cloudFile), Intent.ACTION_VIEW)
 	}
 

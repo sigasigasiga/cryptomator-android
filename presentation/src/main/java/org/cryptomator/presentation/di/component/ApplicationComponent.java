@@ -11,6 +11,7 @@ import org.cryptomator.data.documents.DocumentsModule;
 import org.cryptomator.data.documents.ThumbnailGenerator;
 import org.cryptomator.data.documents.ThumbnailStore;
 import org.cryptomator.data.documents.VaultDocumentEvents;
+import org.cryptomator.data.documents.VideoStreams;
 import org.cryptomator.data.repository.RepositoryModule;
 import org.cryptomator.data.util.NetworkConnectionCheck;
 import org.cryptomator.domain.executor.PostExecutionThread;
@@ -68,6 +69,8 @@ public interface ApplicationComponent {
 	DocumentMetadataCache documentMetadataCache();
 
 	DocumentContentCache documentContentCache();
+
+	VideoStreams videoStreams();
 
 	ThumbnailStore thumbnailStore();
 
