@@ -743,18 +743,16 @@ class BrowseFilesPresenter @Inject constructor( //
 				.build(this)
 			startIntent(intent)
 		} else if (isPreviewImage(cloudFile)) {
-			val cloudFileNodes = previewCloudFileNodes
-			val imagePreviewStore = ImagePreviewFilesStore( //
-				cloudFileNodes,  //
-				cloudFileNodes.indexOf(cloudFile)
-			)
-			startIntent(
-				Intents.imagePreviewIntent() //
-					.withWithImagePreviewFiles(fileUtil.storeImagePreviewFiles(imagePreviewStore))
-			)
+			previewImage(cloudFile)
 		} else {
 			viewExternalFile(cloudFile, uri)
 		}
+	}
+
+	private fun previewImage(cloudFile: CloudFileModel) {
+		val images = previewCloudFileNodes
+		val store = ImagePreviewFilesStore(images, images.indexOf(cloudFile))
+		startIntent(Intents.imagePreviewIntent().withWithImagePreviewFiles(fileUtil.storeImagePreviewFiles(store)))
 	}
 
 	private fun isPreviewImage(cloudFile: CloudFileModel): Boolean {
@@ -1014,7 +1012,11 @@ class BrowseFilesPresenter @Inject constructor( //
 	}
 
 	fun onFileClicked(cloudFile: CloudFileModel) {
-		readFilesWithProgress(listOf(cloudFile), Intent.ACTION_VIEW)
+		if (cloudFile.localPreviewDocumentId != null && isPreviewImage(cloudFile)) {
+			previewImage(cloudFile)
+		} else {
+			readFilesWithProgress(listOf(cloudFile), Intent.ACTION_VIEW)
+		}
 	}
 
 	fun onShareNodesClicked(nodes: List<CloudNodeModel<*>?>) {

@@ -151,7 +151,10 @@ class ImagePreviewPresenter @Inject constructor( //
 	}
 
 	fun getImagePreviewFiles(imagePreviewFileStore: ImagePreviewFilesStore): ArrayList<ImagePreviewFile> {
-		return imagePreviewFileStore.cloudFileModels.mapTo(ArrayList()) { ImagePreviewFile(it, null) }
+		return imagePreviewFileStore.cloudFileModels.mapTo(ArrayList()) { file ->
+			// Keep the normal document URI for sharing. The gallery reads local images directly, including adjacent pages.
+			ImagePreviewFile(file, file.localPreviewDocumentId?.let(::documentUri))
+		}
 	}
 
 	init {
