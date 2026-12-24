@@ -67,7 +67,7 @@
 			app:drawableStartCompat="@drawable/ic_share" />
 
 		<TextView
-			android:id="@+id/open_with_text"
+			android:id="@+id/open_with"
 			style="@style/AppTheme.ListItem"
 			android:text="@string/screen_file_browser_node_action_open_with_text"
 			android:visibility="gone"

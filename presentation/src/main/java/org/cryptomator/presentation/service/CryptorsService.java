@@ -14,7 +14,7 @@ import androidx.localbroadcastmanager.content.LocalBroadcastManager;
 
 import org.cryptomator.data.cloud.crypto.Cryptors;
 import org.cryptomator.presentation.docprovider.CryptomatorDocumentsProvider;
-import org.cryptomator.presentation.docprovider.VideoFileDescriptor;
+import org.cryptomator.presentation.docprovider.StreamingFileDescriptor;
 import org.cryptomator.util.LockTimeout;
 import org.cryptomator.util.SharedPreferencesHandler;
 
@@ -151,7 +151,7 @@ public class CryptorsService extends Service {
 			CryptomatorDocumentsProvider.evictCopies();
 		}
 		CryptomatorDocumentsProvider.forgetResumedUploads();
-		VideoFileDescriptor.closeLocked();
+		StreamingFileDescriptor.closeLocked();
 		notification.setUnlockedCount(unlocked);
 		notification.update();
 		signalVaultsUnlockedAndInBackgroundIfRequired();

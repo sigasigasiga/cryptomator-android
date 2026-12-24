@@ -13,7 +13,7 @@ import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 
 /** All FUSE reads and releases run off the main thread, independently of document saves. */
-internal class VideoFileDescriptor(
+internal class StreamingFileDescriptor(
 	private val reader: RandomAccessReader,
 	private val used: () -> Unit
 ) : ProxyFileDescriptorCallback() {
@@ -54,8 +54,8 @@ internal class VideoFileDescriptor(
 	}
 
 	companion object {
-		private val handler by lazy { Handler(HandlerThread("VideoReads").apply { start() }.looper) }
-		private val active = ConcurrentHashMap.newKeySet<VideoFileDescriptor>()
+		private val handler by lazy { Handler(HandlerThread("VaultFileReads").apply { start() }.looper) }
+		private val active = ConcurrentHashMap.newKeySet<StreamingFileDescriptor>()
 
 		@JvmStatic
 		fun closeLocked() {

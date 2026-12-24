@@ -14,27 +14,27 @@ internal class DecryptingRandomAccessReader(
 ) : RandomAccessReader {
 	private val content = cryptor.fileContentCryptor()
 	private val headerSize = cryptor.fileHeaderCryptor().headerSize()
-	private val clearSize = content.cleartextChunkSize()
-	private val cipherSize = content.ciphertextChunkSize()
-	private val encrypted = ByteArray(cipherSize)
-	private val clear = ByteBuffer.allocate(clearSize)
-	private var cachedIndex = -1L
-	private var header = cryptor.fileHeaderCryptor().decryptHeader(readFully(0, headerSize))
+	private val cleartextChunkSize = content.cleartextChunkSize()
+	private val ciphertextChunkSize = content.ciphertextChunkSize()
+	private val ciphertextBuffer = ByteArray(ciphertextChunkSize)
+	private val cleartextBuffer = ByteBuffer.allocate(cleartextChunkSize)
+	private var cachedChunkIndex = -1L
+	private var header = cryptor.fileHeaderCryptor().decryptHeader(readCiphertextFully(0, headerSize))
 	override val size = content.cleartextSize(source.size - headerSize)
 	override val isOpen: Boolean get() = header != null && !cryptor.isDestroyed && unlocked()
 
-	private fun readFully(position: Long, length: Int): ByteBuffer {
+	private fun readCiphertextFully(position: Long, length: Int): ByteBuffer {
 		var read = 0
 		while (read < length) {
-			val count = source.readAt(position + read, encrypted, read, length - read)
+			val count = source.readAt(position + read, ciphertextBuffer, read, length - read)
 			if (count <= 0) throw EOFException()
 			read += count
 		}
-		return ByteBuffer.wrap(encrypted, 0, length)
+		return ByteBuffer.wrap(ciphertextBuffer, 0, length)
 	}
 
 	private fun checkOpen() {
-		if (!isOpen) throw IOException("Video stream closed")
+		if (!isOpen) throw IOException("File stream closed")
 	}
 
 	override fun readAt(position: Long, buffer: ByteArray, offset: Int, length: Int): Int {
@@ -42,20 +42,20 @@ internal class DecryptingRandomAccessReader(
 		checkOpen()
 		var copied = 0
 		while (copied < length && position + copied < size) {
-			val index = (position + copied) / clearSize
-			val start = ((position + copied) % clearSize).toInt()
-			if (index != cachedIndex) {
-				val from = headerSize + index * cipherSize
-				val ciphertext = readFully(from, minOf(source.size - from, cipherSize.toLong()).toInt())
-				cachedIndex = -1
-				clear.clear()
-				content.decryptChunk(ciphertext, clear, index, header, true)
-				clear.flip()
-				cachedIndex = index
+			val chunkIndex = (position + copied) / cleartextChunkSize
+			val start = ((position + copied) % cleartextChunkSize).toInt()
+			if (chunkIndex != cachedChunkIndex) {
+				val from = headerSize + chunkIndex * ciphertextChunkSize
+				val ciphertext = readCiphertextFully(from, minOf(source.size - from, ciphertextChunkSize.toLong()).toInt())
+				cachedChunkIndex = -1
+				cleartextBuffer.clear()
+				content.decryptChunk(ciphertext, cleartextBuffer, chunkIndex, header, true)
+				cleartextBuffer.flip()
+				cachedChunkIndex = chunkIndex
 			}
-			val count = minOf(length - copied, clear.limit() - start)
+			val count = minOf(length - copied, cleartextBuffer.limit() - start)
 			if (count <= 0) throw EOFException()
-			System.arraycopy(clear.array(), start, buffer, offset + copied, count)
+			System.arraycopy(cleartextBuffer.array(), start, buffer, offset + copied, count)
 			copied += count
 		}
 		checkOpen()
@@ -64,7 +64,7 @@ internal class DecryptingRandomAccessReader(
 
 	override fun close() {
 		header = null
-		clear.array().fill(0)
+		cleartextBuffer.array().fill(0)
 		source.close()
 	}
 }

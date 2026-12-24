@@ -18,7 +18,7 @@ class FileSettingsBottomSheet : BaseBottomSheet<FileSettingsBottomSheet.Callback
 		fun onDeleteNodeClicked(cloudFile: CloudNodeModel<*>)
 		fun onShareFileClicked(cloudFile: CloudFileModel)
 		fun onMoveFileClicked(cloudFile: CloudFileModel)
-		fun onOpenWithTextFileClicked(cloudFile: CloudFileModel)
+		fun onOpenWithClicked(cloudFile: CloudFileModel)
 	}
 
 	override fun setupView() {
@@ -29,11 +29,10 @@ class FileSettingsBottomSheet : BaseBottomSheet<FileSettingsBottomSheet.Callback
 		binding.tvFileName.text = cloudFileModel.name
 		binding.tvFilePath.text = parentFolderPath
 
-		val lowerFileName = cloudFileModel.name.lowercase()
-		if (lowerFileName.endsWith(".txt") || lowerFileName.endsWith(".md") || lowerFileName.endsWith(".todo")) {
-			binding.openWithText.visibility = View.VISIBLE
-			binding.openWithText.setOnClickListener {
-				callback?.onOpenWithTextFileClicked(cloudFileModel)
+		if (requireArguments().getBoolean(SHOW_OPEN_WITH_ARG)) {
+			binding.openWith.visibility = View.VISIBLE
+			binding.openWith.setOnClickListener {
+				callback?.onOpenWithClicked(cloudFileModel)
 				dismiss()
 			}
 		}
@@ -64,10 +63,13 @@ class FileSettingsBottomSheet : BaseBottomSheet<FileSettingsBottomSheet.Callback
 
 		private const val FILE_ARG = "file"
 		private const val PARENT_FOLDER_PATH_ARG = "parentFolderPath"
-		fun newInstance(cloudFileModel: CloudFileModel, parentFolderPath: String): FileSettingsBottomSheet {
+		private const val SHOW_OPEN_WITH_ARG = "showOpenWith"
+
+		fun newInstance(cloudFileModel: CloudFileModel, parentFolderPath: String, showOpenWith: Boolean): FileSettingsBottomSheet {
 			val dialog = FileSettingsBottomSheet()
 			val args = Bundle()
 			args.putSerializable(FILE_ARG, cloudFileModel)
+			args.putBoolean(SHOW_OPEN_WITH_ARG, showOpenWith)
 			args.putString(PARENT_FOLDER_PATH_ARG, parentFolderPath)
 			dialog.arguments = args
 			return dialog

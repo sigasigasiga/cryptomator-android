@@ -8,12 +8,11 @@ import android.os.Build
 import android.os.StrictMode
 import android.provider.DocumentsContract
 import android.widget.Toast
-import org.cryptomator.domain.CachedVaultFile
+import org.cryptomator.data.documents.VaultFileStreams
 import org.cryptomator.domain.Cloud
 import org.cryptomator.domain.CloudFile
 import org.cryptomator.domain.CloudFolder
 import org.cryptomator.domain.CloudNode
-import org.cryptomator.domain.CloudType
 import org.cryptomator.domain.Vault
 import org.cryptomator.domain.VaultPath
 import org.cryptomator.domain.di.PerView
@@ -536,7 +535,11 @@ class BrowseFilesPresenter @Inject constructor( //
 				}
 
 				override fun onSuccess(documentIds: List<String>) {
-					handleSuccessAfterReadingFiles(cloudFiles, documentIds.map(::documentUri), Intent.ACTION_SEND_MULTIPLE)
+					try {
+						shareFiles(cloudFiles, documentIds.map(::documentUri))
+					} catch (e: ActivityNotFoundException) {
+						view?.showFileTypeNotSupportedDialog(cloudFiles[0])
+					}
 				}
 
 				override fun onError(e: Throwable) {
@@ -546,56 +549,36 @@ class BrowseFilesPresenter @Inject constructor( //
 			})
 	}
 
-	private fun readFilesWithProgress(cloudFiles: List<CloudFileModel>, actionAfterDownload: String) {
-		view?.showProgress(
-			cloudFiles,  //
-			ProgressModel(
-				progressStateModelMapper.toModel( //
-					DownloadState.download(cloudFiles[0].toCloudNode())
-				), 0
-			)
-		)
+	private fun readFilesWithProgress(cloudFile: CloudFileModel, onPrepared: (Uri) -> Unit) {
+		val file = cloudFile.toCloudNode()
+		val state = progressStateModelMapper.toModel(DownloadState.download(file))
+		view?.showProgress(cloudFile, ProgressModel(state, 0))
 		openVaultFilesUseCase //
-			.withFiles(cloudFiles.map { it.toCloudNode() }) //
+			.withFiles(listOf(file)) //
 			.run(object : DefaultProgressAwareResultHandler<List<String>, DownloadState>() {
 				override fun onFinished() {
-					view?.hideProgress(cloudFiles)
+					view?.hideProgress(cloudFile)
 				}
 
 				override fun onProgress(progress: Progress<DownloadState>) {
-					if (!progress.isOverallComplete) {
-						// the progress is about the file in the cloud while the rows show the vault's nodes as the cache
-						// knows them, so they are matched by path
-						val file = cloudFiles.firstOrNull { it.path == progress.state().file().path } ?: return
-						view?.showProgress(file, progressModelMapper.toModel(progress))
+					if (!progress.isOverallComplete && progress.state().file().path == cloudFile.path) {
+						view?.showProgress(cloudFile, progressModelMapper.toModel(progress))
 					}
 				}
 
 				override fun onSuccess(documentIds: List<String>) {
-					handleSuccessAfterReadingFiles(cloudFiles, documentIds.map(::documentUri), actionAfterDownload)
+					try {
+						onPrepared(documentUri(documentIds.single()))
+					} catch (e: ActivityNotFoundException) {
+						view?.showFileTypeNotSupportedDialog(cloudFile)
+					}
 				}
 
 				override fun onError(e: Throwable) {
-					view?.hideProgress(cloudFiles)
+					view?.hideProgress(cloudFile)
 					super.onError(e)
 				}
 			})
-	}
-
-	private fun handleSuccessAfterReadingFiles(files: List<CloudFileModel>, uris: List<Uri>, actionAfterDownload: String) {
-		try {
-			if (Intent.ACTION_VIEW == actionAfterDownload) {
-				viewFile(files[0], uris[0])
-			} else {
-				if (Intent.ACTION_SEND_MULTIPLE == actionAfterDownload) {
-					shareFiles(files, uris)
-				} else {
-					shareFileHelper.shareFile(this@BrowseFilesPresenter, uris[0], files[0].name)
-				}
-			}
-		} catch (e: ActivityNotFoundException) {
-			view?.showFileTypeNotSupportedDialog(files[0])
-		}
 	}
 
 	private fun exportFile(downloadFiles: List<DownloadFile>) {
@@ -737,26 +720,25 @@ class BrowseFilesPresenter @Inject constructor( //
 	}
 
 	private fun viewFile(cloudFile: CloudFileModel, uri: Uri) {
-		val lowerFileName = cloudFile.name.lowercase()
-		if (lowerFileName.endsWith(".txt") || lowerFileName.endsWith(".md") || lowerFileName.endsWith(".todo")) {
-			val intent = Intents.textEditorIntent()
-				.withTextFile(cloudFile)
-				.withHubWriteAllowed(licenseEnforcer.hasWriteAccessForVault(view?.folder?.vault()))
-				.build(this)
-			startIntent(intent)
-		} else if (isPreviewImage(cloudFile)) {
-			val cloudFileNodes = previewCloudFileNodes
-			val imagePreviewStore = ImagePreviewFilesStore( //
-				cloudFileNodes,  //
-				cloudFileNodes.indexOf(cloudFile)
-			)
-			startIntent(
-				Intents.imagePreviewIntent() //
-					.withWithImagePreviewFiles(fileUtil.storeImagePreviewFiles(imagePreviewStore))
-			)
-		} else {
-			viewExternalFile(cloudFile, uri)
+		when {
+			cloudFile.opensInTextEditor -> openTextEditor(cloudFile)
+			isPreviewImage(cloudFile) -> previewImage(cloudFile)
+			else -> viewExternalFile(cloudFile, uri)
 		}
+	}
+
+	private fun openTextEditor(cloudFile: CloudFileModel) {
+		val intent = Intents.textEditorIntent()
+			.withTextFile(cloudFile)
+			.withHubWriteAllowed(licenseEnforcer.hasWriteAccessForVault(view?.folder?.vault()))
+			.build(this)
+		startIntent(intent)
+	}
+
+	private fun previewImage(cloudFile: CloudFileModel) {
+		val images = previewCloudFileNodes
+		val store = ImagePreviewFilesStore(images, images.indexOf(cloudFile))
+		startIntent(Intents.imagePreviewIntent().withWithImagePreviewFiles(fileUtil.storeImagePreviewFiles(store)))
 	}
 
 	private fun isPreviewImage(cloudFile: CloudFileModel): Boolean {
@@ -1015,23 +997,33 @@ class BrowseFilesPresenter @Inject constructor( //
 		return result ?: MimeType.WILDCARD_MIME_TYPE
 	}
 
+	private fun directViewMimeType(file: CloudFileModel): String? {
+		if (!file.supportsDirectRead) return null
+		return mimeTypes.fromFilename(file.name)?.toString()?.takeIf { VaultFileStreams.shouldOpenDirectly(it) }
+	}
+
+	fun showOpenWith(file: CloudFileModel): Boolean = file.opensInTextEditor || directViewMimeType(file) != null
+
 	fun onFileClicked(cloudFile: CloudFileModel) {
-		val file = cloudFile.toCloudNode() as? CachedVaultFile
-		val id = file?.documentId
-		val mime = mimeTypes.fromFilename(cloudFile.name)
-		if (id != null && mime?.mediatype == "video" && cloudFile.parent?.vault()?.toVault()?.cloudType == CloudType.LOCAL) {
-			// Playback needs neither a prepared copy nor an external editor's pinned base.
+		val mime = directViewMimeType(cloudFile)
+		if (mime == null) {
+			readFilesWithProgress(cloudFile) { viewFile(cloudFile, it) }
+		} else if (isPreviewImage(cloudFile)) {
+			previewImage(cloudFile)
+		} else {
 			val intent = Intent(Intent.ACTION_VIEW)
-				.setDataAndType(documentUri(id), mime.toString())
-				.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+			intent.setDataAndType(documentUri(requireNotNull(cloudFile.documentId)), mime)
+			intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
 			try {
 				startIntent(intent)
 			} catch (e: ActivityNotFoundException) {
 				view?.showFileTypeNotSupportedDialog(cloudFile)
 			}
-			return
 		}
-		readFilesWithProgress(listOf(cloudFile), Intent.ACTION_VIEW)
+	}
+
+	fun onOpenWithClicked(cloudFile: CloudFileModel) {
+		readFilesWithProgress(cloudFile) { viewExternalFile(cloudFile, it) }
 	}
 
 	fun onShareNodesClicked(nodes: List<CloudNodeModel<*>?>) {
@@ -1092,7 +1084,7 @@ class BrowseFilesPresenter @Inject constructor( //
 	}
 
 	fun onShareFileClicked(cloudFile: CloudFileModel) {
-		readFilesWithProgress(listOf(cloudFile), Intent.ACTION_SEND)
+		readFilesWithProgress(cloudFile) { shareFileHelper.shareFile(this, it, cloudFile.name) }
 	}
 
 	private fun moveCloudFile(targetFolder: CloudFolderModel, sourceFiles: List<CloudFileModel>) {
@@ -1447,34 +1439,16 @@ class BrowseFilesPresenter @Inject constructor( //
 		view?.showDialog(FileNameDialog())
 	}
 
-	fun onOpenWithTextFileClicked(textFile: CloudFileModel, newlyCreated: Boolean, internalEditor: Boolean) {
-		openVaultFilesUseCase //
-			.withFiles(listOf(textFile.toCloudNode())) //
+	private fun openNewTextFile(file: CloudFileModel) {
+		openVaultFilesUseCase.withFiles(listOf(file.toCloudNode()))
 			.run(object : DefaultProgressAwareResultHandler<List<String>, DownloadState>() {
-				override fun onProgress(progress: Progress<DownloadState>) {
-					if (!newlyCreated) {
-						view?.showProgress(textFile, progressModelMapper.toModel(progress))
-					}
-				}
-
 				override fun onSuccess(documentIds: List<String>) {
-					if (!newlyCreated) {
-						view?.hideProgress(textFile)
-					}
-					if (internalEditor) {
-						val editorIntent = Intents.textEditorIntent()
-							.withTextFile(textFile)
-							.withHubWriteAllowed(licenseEnforcer.hasWriteAccessForVault(view?.folder?.vault()))
-							.build(this@BrowseFilesPresenter)
-						startIntent(editorIntent)
-					} else {
-						viewExternalFile(textFile, documentUri(documentIds[0]))
-					}
+					openTextEditor(file)
 				}
 
 				override fun onError(e: Throwable) {
 					super.onError(e)
-					view?.hideProgress(textFile)
+					view?.hideProgress(file)
 				}
 			})
 	}
@@ -1489,7 +1463,7 @@ class BrowseFilesPresenter @Inject constructor( //
 				override fun onSuccess(cloudFile: List<CloudFile>) {
 					val cloudFileModel = cloudFileModelMapper.toModel(cloudFile[0])
 					view?.addOrUpdateCloudNode(cloudFileModel)
-					onOpenWithTextFileClicked(cloudFileModel, newlyCreated = true, internalEditor = true)
+					openNewTextFile(cloudFileModel)
 					view?.closeDialog()
 				}
 			})

@@ -14,7 +14,7 @@ import org.cryptomator.domain.VaultPath
 import java.io.FileNotFoundException
 import javax.inject.Inject
 
-class VideoStreams @Inject constructor(
+class VaultFileStreams @Inject constructor(
 	private val context: Context,
 	private val metadata: DocumentMetadataCache,
 	private val scheduler: CloudTaskScheduler,
@@ -23,9 +23,9 @@ class VideoStreams @Inject constructor(
 ) {
 	/** Null selects the regular documents cache, including for a newer pending local write. */
 	fun open(path: VaultPath, signal: CancellationSignal?): RandomAccessReader? {
-		if (path.vault.cloudType != CloudType.LOCAL) return null
+		if (!supportsStorage(path.vault.cloudType)) return null
 		val document = metadata.cachedDocument(path) ?: return null
-		if (!document.mimeType.startsWith("video/") || metadata.hasUploadNotEnded(path)) return null
+		if (!shouldOpenDirectly(document.mimeType) || metadata.hasUploadNotEnded(path)) return null
 		if (document.isCreating || metadata.isOpenForWriting(requireNotNull(document.id))) return null
 
 		val location = metadata.readFromCloud(path)
@@ -47,6 +47,16 @@ class VideoStreams @Inject constructor(
 		} catch (e: Exception) {
 			source.close()
 			throw e
+		}
+	}
+
+	companion object {
+		fun supportsStorage(type: CloudType?): Boolean = type == CloudType.LOCAL
+
+		/** Types normally opened for viewing. An explicit "Open with" still prepares a copy for editing. */
+		fun shouldOpenDirectly(mimeType: String): Boolean {
+			return mimeType == "application/pdf" || mimeType.startsWith("audio/") ||
+					mimeType.startsWith("image/") || mimeType.startsWith("video/")
 		}
 	}
 }

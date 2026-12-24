@@ -13,7 +13,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 @RunWith(AndroidJUnit4::class)
-class VideoFileDescriptorTest {
+class StreamingFileDescriptorTest {
 
 	@Test
 	fun proxySupportsSeekingAndReleasesReader() {
@@ -30,7 +30,7 @@ class VideoFileDescriptorTest {
 
 			override fun close() = closed.countDown()
 		}
-		val proxy = VideoFileDescriptor(reader) {}
+		val proxy = StreamingFileDescriptor(reader) {}
 		requireNotNull(proxy.open(InstrumentationRegistry.getTargetContext())).use { descriptor ->
 			assertEquals(reader.size, descriptor.statSize)
 			for (position in listOf(reader.size - 4, 1L)) {

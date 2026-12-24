@@ -151,7 +151,11 @@ class ImagePreviewPresenter @Inject constructor( //
 	}
 
 	fun getImagePreviewFiles(imagePreviewFileStore: ImagePreviewFilesStore): ArrayList<ImagePreviewFile> {
-		return imagePreviewFileStore.cloudFileModels.mapTo(ArrayList()) { ImagePreviewFile(it, null) }
+		return imagePreviewFileStore.cloudFileModels.mapTo(ArrayList()) { file ->
+			// Give the gallery a URI up front so swiping to a local image also skips the download.
+			val uri = if (file.supportsDirectRead) file.documentId?.let(::documentUri) else null
+			ImagePreviewFile(file, uri)
+		}
 	}
 
 	init {
