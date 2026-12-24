@@ -8,6 +8,7 @@ import android.os.StrictMode
 import android.provider.DocumentsContract
 import android.widget.Toast
 import org.cryptomator.data.cloud.crypto.CryptoCloud
+import org.cryptomator.domain.CachedVaultFile
 import org.cryptomator.domain.CachedVaultFolder
 import org.cryptomator.domain.CloudFile
 import org.cryptomator.domain.CloudNode
@@ -40,6 +41,7 @@ import org.cryptomator.presentation.model.mappers.ProgressStateModelMapper
 import org.cryptomator.presentation.service.OpenWritableFileNotification
 import org.cryptomator.presentation.ui.activity.view.BrowseFilesView
 import org.cryptomator.presentation.util.ExternalEditingSteps
+import org.cryptomator.presentation.util.FileIcon
 import org.cryptomator.presentation.util.FileUtil
 import org.cryptomator.util.SharedPreferencesHandler
 import org.cryptomator.util.file.MimeTypes
@@ -401,6 +403,44 @@ class BrowseFilesPresenterTest {
 			verify(unpin).run(any())
 			verify(startExternalEditingUseCase).withDocumentId("1:4")
 		}
+	}
+
+	@Test
+	fun `tapping a local photo opens the correct gallery page without preparing a copy`() {
+		val previous = image("previous.jpg")
+		val photo = image("Photo.JPG")
+		val gif = image("animated.GIF")
+		whenever(view.renderedCloudNodes()).thenReturn(listOf(previous, gif, photo))
+
+		withImagePreview { inTest.onFileClicked(photo) }
+
+		assertEquals(ImagePreviewFilesStore(arrayListOf(previous, photo), 1), previewedFiles())
+		verify(openVaultFilesUseCase, never()).withFiles(any())
+	}
+
+	@Test
+	fun `external formats, remote images and pending or unknown documents still use normal opening`() {
+		val remote = Vault.aCopyOf(vault).withCloudType(CloudType.WEBDAV).build()
+		inTest.sdkInt = 36
+		val images = listOf(
+			image("remote.jpg", vault = remote),
+			image("animated.gif"),
+			image("new.avif"),
+			image("pending.jpg", upload = CachedVaultFile.Upload.PENDING),
+			image("missing.jpg", id = null)
+		)
+		images.forEach { file ->
+			inTest.onFileClicked(file)
+			verify(openVaultFilesUseCase).withFiles(listOf(file.toCloudNode()))
+		}
+		verify(fileUtil, never()).storeImagePreviewFiles(anyOrNull())
+	}
+
+	private fun image(name: String, vault: Vault = this.vault, upload: CachedVaultFile.Upload = CachedVaultFile.Upload.NONE, id: String? = "1:4"): CloudFileModel {
+		val cloud: CryptoCloud = mock { on { this.vault } doReturn vault }
+		val parent = CachedVaultFolder(cloud, "/a/E", "1:7")
+		whenever(mimeTypes.isImage(name)).thenReturn(true)
+		return CloudFileModel(CachedVaultFile(parent, name, 100L, null, upload, null, id), FileIcon.UNKNOWN)
 	}
 
 	@Test

@@ -6,7 +6,7 @@ import android.media.ExifInterface
  * The rotation and mirroring needed to show an image upright, derived from its EXIF orientation tag. The rotation is
  * applied first, then the mirroring.
  */
-internal data class ExifTransform(val rotationDegrees: Int, val flipHorizontal: Boolean, val flipVertical: Boolean) {
+data class ExifTransform(val rotationDegrees: Int, val flipHorizontal: Boolean, val flipVertical: Boolean) {
 
 	val isIdentity: Boolean
 		get() = rotationDegrees == 0 && !flipHorizontal && !flipVertical
