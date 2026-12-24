@@ -8,6 +8,7 @@ import android.os.StrictMode
 import android.provider.DocumentsContract
 import android.widget.Toast
 import org.cryptomator.data.cloud.crypto.CryptoCloud
+import org.cryptomator.domain.CachedVaultFile
 import org.cryptomator.domain.CachedVaultFolder
 import org.cryptomator.domain.CloudFile
 import org.cryptomator.domain.CloudNode
@@ -40,8 +41,10 @@ import org.cryptomator.presentation.model.mappers.ProgressStateModelMapper
 import org.cryptomator.presentation.service.OpenWritableFileNotification
 import org.cryptomator.presentation.ui.activity.view.BrowseFilesView
 import org.cryptomator.presentation.util.ExternalEditingSteps
+import org.cryptomator.presentation.util.FileIcon
 import org.cryptomator.presentation.util.FileUtil
 import org.cryptomator.util.SharedPreferencesHandler
+import org.cryptomator.util.file.MimeTypeMap
 import org.cryptomator.util.file.MimeTypes
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -49,6 +52,9 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.ArgumentMatchers.anyInt
 import org.mockito.Mockito
 import org.mockito.kotlin.any
@@ -401,6 +407,98 @@ class BrowseFilesPresenterTest {
 			verify(unpin).run(any())
 			verify(startExternalEditingUseCase).withDocumentId("1:4")
 		}
+	}
+
+	@ParameterizedTest
+	@CsvSource("movie.mp4, video/mp4", "song.mp3, audio/mpeg", "paper.PDF, application/pdf", "animated.gif, image/gif")
+	fun `local media and PDFs open read-only without preparing a copy`(name: String, mime: String) {
+		val file = vaultFile(name, mime)
+		assertEquals("1:4", file.documentId)
+		assertTrue(inTest.showOpenWith(file))
+
+		withDocumentIds {
+			Mockito.mockConstruction(Intent::class.java).use { intents ->
+				inTest.onFileClicked(file)
+
+				val intent = intents.constructed().single()
+				verify(intent).setDataAndType(document, mime)
+				verify(intent).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+				verify(activity).startActivity(intent)
+			}
+		}
+		verify(openVaultFilesUseCase, never()).withFiles(any())
+		verify(startExternalEditingUseCase, never()).withDocumentId(any())
+	}
+
+	@Test
+	fun `local photos still open in the gallery without preparing a copy`() {
+		val photo = vaultFile("Photo.jpg", "image/jpeg")
+		whenever(view.renderedCloudNodes()).thenReturn(listOf(photo))
+
+		withImagePreview { inTest.onFileClicked(photo) }
+
+		assertEquals(ImagePreviewFilesStore(arrayListOf(photo), 0), previewedFiles())
+		verify(openVaultFilesUseCase, never()).withFiles(any())
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = [true, false])
+	fun `Open with prepares the image for an external editor and respects write access`(writable: Boolean) {
+		val photo = vaultFile("Photo.jpg", "image/jpeg")
+		val pin: StartExternalEditingUseCase.Launcher = mock()
+		whenever(startExternalEditingUseCase.withDocumentId("1:4")).thenReturn(pin)
+		whenever(licenseEnforcer.hasWriteAccessForVault(anyOrNull())).thenReturn(writable)
+		assertTrue(inTest.showOpenWith(photo))
+
+		inTest.onOpenWithClicked(photo)
+
+		verify(openVaultFilesUseCase).withFiles(listOf(photo.toCloudNode()))
+		val download = argumentCaptor<ProgressAwareResultHandler<List<String>, DownloadState>>()
+		verify(openVaultFiles).run(download.capture())
+		withDocumentIds {
+			succeed(download.firstValue, listOf("1:4"))
+			val pinned = argumentCaptor<ResultHandler<Void?>>()
+			verify(pin).run(pinned.capture())
+			Mockito.mockConstruction(Intent::class.java).use { intents ->
+				succeed(pinned.firstValue, null)
+				val intent = intents.constructed().single()
+				verify(intent).setDataAndType(document, "image/jpeg")
+				val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or (if (writable) Intent.FLAG_GRANT_WRITE_URI_PERMISSION else 0)
+				verify(intent).addFlags(flags)
+				verify(activity).startActivityForResult(eq(intent), anyInt())
+			}
+		}
+		verify(fileUtil, never()).storeImagePreviewFiles(anyOrNull())
+	}
+
+	@Test
+	fun `remote files, missing document IDs and editable formats retain normal opening`() {
+		val remote = Vault.aCopyOf(vault).withCloudType(CloudType.WEBDAV).build()
+		val files = listOf(
+			vaultFile("remote.pdf", "application/pdf", vault = remote),
+			vaultFile("new.mp4", "video/mp4", id = null),
+			vaultFile("sheet.xls", "application/vnd.ms-excel")
+		)
+		files.forEach { file ->
+			assertFalse(inTest.showOpenWith(file))
+			inTest.onFileClicked(file)
+			verify(openVaultFilesUseCase).withFiles(listOf(file.toCloudNode()))
+		}
+		assertTrue(inTest.showOpenWith(vaultFile("notes.MD", "text/markdown")))
+	}
+
+	private fun vaultFile(name: String, mime: String, vault: Vault = this.vault, id: String? = "1:4"): CloudFileModel {
+		val cloud: CryptoCloud = mock {
+			on { type() } doReturn CloudType.CRYPTO
+			on { this.vault } doReturn vault
+		}
+		val parent = CachedVaultFolder(cloud, "/a/E", "1:7")
+		val file = CachedVaultFile(parent, name, 100L, null, CachedVaultFile.Upload.NONE, null, id)
+		val map: MimeTypeMap = mock { on { getMimeTypeFromExtension(any()) } doReturn mime }
+		val type = MimeTypes(map).fromFilename(name)
+		whenever(mimeTypes.fromFilename(name)).thenReturn(type)
+		whenever(mimeTypes.isImage(name)).thenReturn(mime.startsWith("image/"))
+		return CloudFileModel(file, FileIcon.UNKNOWN)
 	}
 
 	@Test

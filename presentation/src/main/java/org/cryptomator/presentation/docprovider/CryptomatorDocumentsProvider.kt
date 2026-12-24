@@ -72,6 +72,7 @@ class CryptomatorDocumentsProvider : DocumentsProvider() {
 
 	private val metadataCache by lazy { appComponent.documentMetadataCache() }
 	private val contentCache by lazy { appComponent.documentContentCache() }
+	private val vaultFileStreams by lazy { appComponent.vaultFileStreams() }
 	private val thumbnailStore by lazy { appComponent.thumbnailStore() }
 	private val thumbnailGenerator by lazy { appComponent.thumbnailGenerator() }
 	private val preferences by lazy { SharedPreferencesHandler(context!!) }
@@ -386,6 +387,13 @@ class CryptomatorDocumentsProvider : DocumentsProvider() {
 		}
 		try {
 			if (!writing) {
+				// An external editor can read its prepared copy before reopening the document for writing.
+				if (pinnedFile == null && !contentCache.isPinned(path)) {
+					val reader = whileUnlocked(path.vault, ::authenticationRequired) { vaultFileStreams.open(path, signal) }
+					if (reader != null) {
+						StreamingFileDescriptor(reader, ::vaultsUsed).open(requireNotNull(context))?.let { return it }
+					}
+				}
 				val localFile = pinnedFile ?: whileUnlocked(path.vault, ::authenticationRequired) { contentCache.file(path, signal) }
 				try {
 					// kept in use until the reader closes the file, so that a writer gets a copy of its own meanwhile, see

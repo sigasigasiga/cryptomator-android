@@ -384,7 +384,8 @@ class BrowseFilesActivity : BaseActivity<ActivityLayoutBinding>(ActivityLayoutBi
 		val cloudNodeSettingDialog: DialogFragment = if (node.isFolder) {
 			FolderSettingsBottomSheet.newInstance(node as CloudFolderModel, currentFolderPath())
 		} else {
-			FileSettingsBottomSheet.newInstance(node as CloudFileModel, currentFolderPath())
+			val file = node as CloudFileModel
+			FileSettingsBottomSheet.newInstance(file, currentFolderPath(), browseFilesPresenter.showOpenWith(file))
 		}
 		cloudNodeSettingDialog.show(supportFragmentManager, "CloudNodeSettings")
 	}
@@ -523,8 +524,8 @@ class BrowseFilesActivity : BaseActivity<ActivityLayoutBinding>(ActivityLayoutBi
 		guardWriteAccess(LicenseEnforcer.LockedAction.MOVE_NODE) { browseFilesPresenter.onMoveNodeClicked(folder, cloudFile) }
 	}
 
-	override fun onOpenWithTextFileClicked(cloudFile: CloudFileModel) {
-		browseFilesPresenter.onOpenWithTextFileClicked(cloudFile, newlyCreated = false, internalEditor = false)
+	override fun onOpenWithClicked(cloudFile: CloudFileModel) {
+		browseFilesPresenter.onOpenWithClicked(cloudFile)
 	}
 
 	private fun showConfirmDeleteNodeDialog(nodes: List<CloudNodeModel<*>>) {
