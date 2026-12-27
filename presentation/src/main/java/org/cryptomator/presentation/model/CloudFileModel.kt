@@ -17,6 +17,7 @@ class CloudFileModel(cloudFile: CloudFile, val icon: FileIcon) : CloudNodeModel<
 	 */
 	val upload: CachedVaultFile.Upload = (cloudFile as? CachedVaultFile)?.upload ?: CachedVaultFile.Upload.NONE
 	val thumbnail: File? = (cloudFile as? CachedVaultFile)?.thumbnail
+	val documentId: String? = (cloudFile as? CachedVaultFile)?.documentId
 
 	constructor(cloudFileRenamed: ResultRenamed<CloudFile>, icon: FileIcon) : this(cloudFileRenamed.value(), icon) {
 		oldName = cloudFileRenamed.oldName

@@ -3,8 +3,14 @@ package org.cryptomator.presentation.presenter
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.provider.DocumentsContract
+import org.cryptomator.data.cloud.crypto.CryptoCloud
+import org.cryptomator.domain.CachedVaultFile
+import org.cryptomator.domain.CachedVaultFolder
 import org.cryptomator.domain.CloudFile
 import org.cryptomator.domain.CloudNode
+import org.cryptomator.domain.CloudType
+import org.cryptomator.domain.Vault
 import org.cryptomator.domain.exception.NetworkConnectionException
 import org.cryptomator.domain.usecases.DownloadFile
 import org.cryptomator.domain.usecases.ResultHandler
@@ -14,12 +20,16 @@ import org.cryptomator.presentation.exception.ExceptionHandlers
 import org.cryptomator.presentation.model.CloudFileModel
 import org.cryptomator.presentation.model.CloudFolderModel
 import org.cryptomator.presentation.model.ImagePreviewFile
+import org.cryptomator.presentation.model.ImagePreviewFilesStore
 import org.cryptomator.presentation.model.ProgressModel
 import org.cryptomator.presentation.model.VaultModel
 import org.cryptomator.presentation.ui.activity.view.ImagePreviewView
 import org.cryptomator.presentation.ui.dialog.ChangeFailedDialog
 import org.cryptomator.presentation.util.ContentResolverUtil
+import org.cryptomator.presentation.util.FileIcon
 import org.cryptomator.presentation.workflow.ActivityResult
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito.mockConstruction
@@ -27,6 +37,7 @@ import org.mockito.Mockito.mockStatic
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.eq
 import org.mockito.kotlin.inOrder
 import org.mockito.kotlin.isA
 import org.mockito.kotlin.mock
@@ -48,6 +59,36 @@ class ImagePreviewPresenterTest {
 	}
 
 	private val inTest = ImagePreviewPresenter(exceptionHandlers, mock(), contentResolverUtil, downloadFilesUseCase, mock(), deleteNodesUseCase, mock())
+
+	@Test
+	fun `gallery uses document URIs for the current and adjacent local images only`() {
+		fun image(id: String?, type: CloudType = CloudType.LOCAL, upload: CachedVaultFile.Upload = CachedVaultFile.Upload.NONE): CloudFileModel {
+			val vault: Vault = mock { on { cloudType } doReturn type }
+			val cloud: CryptoCloud = mock { on { this.vault } doReturn vault }
+			val parent = CachedVaultFolder(cloud, "")
+			return CloudFileModel(CachedVaultFile(parent, "$id.jpg", 100L, null, upload, null, id), FileIcon.UNKNOWN)
+		}
+
+		val first: Uri = mock()
+		val next: Uri = mock()
+		val remote = image("2:1", CloudType.WEBDAV)
+		val pending = image("1:3", upload = CachedVaultFile.Upload.PENDING)
+		val images = arrayListOf(image("1:1"), image("1:2"), image(null), remote, pending)
+		assertEquals("2:1", remote.documentId)
+		assertEquals("1:3", pending.documentId)
+		mockStatic(DocumentsContract::class.java).use { documents ->
+			documents.`when`<Uri> { DocumentsContract.buildDocumentUri(any(), eq("1:1")) }.thenReturn(first)
+			documents.`when`<Uri> { DocumentsContract.buildDocumentUri(any(), eq("1:2")) }.thenReturn(next)
+
+			val pages = inTest.getImagePreviewFiles(ImagePreviewFilesStore(images, 0))
+
+			assertSame(first, pages[0].uri)
+			assertSame(next, pages[1].uri)
+			assertNull(pages[2].uri)
+			assertNull(pages[3].uri)
+			assertNull(pages[4].uri)
+		}
+	}
 
 	@Test
 	fun `an exported image's target is opened by its download, not where it was chosen`() {

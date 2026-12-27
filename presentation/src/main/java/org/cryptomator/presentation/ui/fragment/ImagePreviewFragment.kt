@@ -1,5 +1,6 @@
 package org.cryptomator.presentation.ui.fragment
 
+import android.net.Uri
 import android.os.Bundle
 import android.view.GestureDetector
 import android.view.LayoutInflater
@@ -7,19 +8,30 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.lifecycleScope
 import com.davemorrissey.labs.subscaleview.ImageSource
 import com.davemorrissey.labs.subscaleview.SubsamplingScaleImageView
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.cryptomator.data.documents.LocalImageStreams
 import org.cryptomator.presentation.databinding.FragmentImagePreviewBinding
 import org.cryptomator.presentation.di.HasComponent
 import org.cryptomator.presentation.di.component.ActivityComponent
 import org.cryptomator.presentation.model.ImagePreviewFile
 import org.cryptomator.presentation.presenter.ImagePreviewPresenter
+import org.cryptomator.presentation.presenter.canStreamLocalImage
 import javax.inject.Inject
 
 class ImagePreviewFragment : Fragment() {
 
 	@Inject
 	lateinit var presenter: ImagePreviewPresenter
+
+	@Inject
+	lateinit var localImages: dagger.Lazy<LocalImageStreams>
 
 	private lateinit var binding: FragmentImagePreviewBinding
 
@@ -64,12 +76,14 @@ class ImagePreviewFragment : Fragment() {
 
 	fun setupView() {
 		imagePreviewFile = requireArguments().getParcelable(ARG_IMAGE_PREVIEW_FILE)
-		imagePreviewFile?.let { imagePreviewFile ->
-			imagePreviewFile.uri?.let {
-				hideProgressBar()
-				binding.imageView.orientation = SubsamplingScaleImageView.ORIENTATION_USE_EXIF
-				showImage(imagePreviewFile)
-			} ?: presenter.onMissingImagePreviewFile(imagePreviewFile)
+		imagePreviewFile?.let { file ->
+			val uri = file.uri
+			val documentId = file.cloudFileModel.takeIf(::canStreamLocalImage)?.documentId
+			when {
+				uri == null -> presenter.onMissingImagePreviewFile(file)
+				documentId != null -> showLocalImage(documentId, uri)
+				else -> showImageFromCacheOrDownload(uri)
+			}
 		}
 
 		binding.imageView.setOnTouchListener { _, event -> clickDetector.onTouchEvent(event) }
@@ -79,18 +93,49 @@ class ImagePreviewFragment : Fragment() {
 		binding.progressBar.visibility = View.GONE
 	}
 
-	private fun showImage(imagePreviewFile: ImagePreviewFile?) {
-		binding.imageView.let { imageView ->
-			imagePreviewFile?.let { imagePreviewFile ->
-				imageView.orientation = SubsamplingScaleImageView.ORIENTATION_USE_EXIF
-				imagePreviewFile.uri?.let { imageView.setImage(ImageSource.uri(it)) }
+	private fun showImageFromCacheOrDownload(uri: Uri) {
+		hideProgressBar()
+		binding.imageView.orientation = SubsamplingScaleImageView.ORIENTATION_USE_EXIF
+		binding.imageView.setImage(ImageSource.uri(uri))
+	}
+
+	private fun showLocalImage(documentId: String, uri: Uri) {
+		viewLifecycleOwner.lifecycleScope.launch {
+			var pending: GalleryImageDecoder? = null
+			try {
+				withContext(Dispatchers.IO) {
+					localImages.get().read(documentId, ::ensureActive) { stream, transform ->
+						GalleryImageDecoder(stream, transform).also { pending = it }
+					}
+				}
+				val decoder = pending
+				if (decoder == null) {
+					showImageFromCacheOrDownload(uri)
+				} else {
+					decoder.showIn(binding.imageView)
+					pending = null
+					hideProgressBar()
+				}
+			} catch (e: CancellationException) {
+				throw e
+			} catch (e: Exception) {
+				ensureActive()
+				hideProgressBar()
+				presenter.showError(e)
+			} finally {
+				pending?.recycle()
 			}
 		}
 	}
 
+	override fun onDestroyView() {
+		binding.imageView.recycle()
+		super.onDestroyView()
+	}
+
 	fun showAndUpdateImage(imagePreviewFile: ImagePreviewFile?) {
 		this.imagePreviewFile = imagePreviewFile
-		showImage(imagePreviewFile)
+		imagePreviewFile?.uri?.let(::showImageFromCacheOrDownload)
 	}
 
 	fun imagePreviewFile(): ImagePreviewFile? = imagePreviewFile

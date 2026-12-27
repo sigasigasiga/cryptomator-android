@@ -2,8 +2,11 @@ package org.cryptomator.presentation.presenter
 
 import android.content.Intent
 import android.net.Uri
+import org.cryptomator.data.cloud.crypto.CryptoCloud
+import org.cryptomator.domain.CachedVaultFile
 import org.cryptomator.domain.CloudFile
 import org.cryptomator.domain.CloudNode
+import org.cryptomator.domain.CloudType
 import org.cryptomator.domain.di.PerView
 import org.cryptomator.domain.usecases.DownloadFile
 import org.cryptomator.domain.usecases.cloud.DeleteNodesUseCase
@@ -151,10 +154,19 @@ class ImagePreviewPresenter @Inject constructor( //
 	}
 
 	fun getImagePreviewFiles(imagePreviewFileStore: ImagePreviewFilesStore): ArrayList<ImagePreviewFile> {
-		return imagePreviewFileStore.cloudFileModels.mapTo(ArrayList()) { ImagePreviewFile(it, null) }
+		return imagePreviewFileStore.cloudFileModels.mapTo(ArrayList()) { file ->
+			// Keep the normal document URI for sharing. The gallery reads local images directly, including adjacent pages.
+			ImagePreviewFile(file, file.takeIf(::canStreamLocalImage)?.documentId?.let(::documentUri))
+		}
 	}
 
 	init {
 		unsubscribeOnDestroy(downloadFilesUseCase, openVaultFilesUseCase, deleteNodesUseCase)
 	}
+}
+
+internal fun canStreamLocalImage(file: CloudFileModel): Boolean {
+	return file.documentId != null &&
+		file.upload == CachedVaultFile.Upload.NONE &&
+		(file.toCloudNode().cloud as? CryptoCloud)?.vault?.cloudType == CloudType.LOCAL
 }
