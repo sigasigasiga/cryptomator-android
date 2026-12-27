@@ -1,5 +1,6 @@
 package org.cryptomator.presentation.ui.fragment
 
+import android.net.Uri
 import android.os.Bundle
 import android.view.GestureDetector
 import android.view.LayoutInflater
@@ -64,12 +65,8 @@ class ImagePreviewFragment : Fragment() {
 
 	fun setupView() {
 		imagePreviewFile = requireArguments().getParcelable(ARG_IMAGE_PREVIEW_FILE)
-		imagePreviewFile?.let { imagePreviewFile ->
-			imagePreviewFile.uri?.let {
-				hideProgressBar()
-				binding.imageView.orientation = SubsamplingScaleImageView.ORIENTATION_USE_EXIF
-				showImage(imagePreviewFile)
-			} ?: presenter.onMissingImagePreviewFile(imagePreviewFile)
+		imagePreviewFile?.let { file ->
+			file.uri?.let(::showImageFromCacheOrDownload) ?: presenter.onMissingImagePreviewFile(file)
 		}
 
 		binding.imageView.setOnTouchListener { _, event -> clickDetector.onTouchEvent(event) }
@@ -79,18 +76,15 @@ class ImagePreviewFragment : Fragment() {
 		binding.progressBar.visibility = View.GONE
 	}
 
-	private fun showImage(imagePreviewFile: ImagePreviewFile?) {
-		binding.imageView.let { imageView ->
-			imagePreviewFile?.let { imagePreviewFile ->
-				imageView.orientation = SubsamplingScaleImageView.ORIENTATION_USE_EXIF
-				imagePreviewFile.uri?.let { imageView.setImage(ImageSource.uri(it)) }
-			}
-		}
+	private fun showImageFromCacheOrDownload(uri: Uri) {
+		hideProgressBar()
+		binding.imageView.orientation = SubsamplingScaleImageView.ORIENTATION_USE_EXIF
+		binding.imageView.setImage(ImageSource.uri(uri))
 	}
 
 	fun showAndUpdateImage(imagePreviewFile: ImagePreviewFile?) {
 		this.imagePreviewFile = imagePreviewFile
-		showImage(imagePreviewFile)
+		imagePreviewFile?.uri?.let(::showImageFromCacheOrDownload)
 	}
 
 	fun imagePreviewFile(): ImagePreviewFile? = imagePreviewFile
